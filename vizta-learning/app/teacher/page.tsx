@@ -80,6 +80,15 @@ export default async function TeacherHome() {
         </div>
 
         <div className="banner banner-success" role="note">
+          <strong>Class record.</strong> One CSV with every student&apos;s scores: Mathematics 9,
+          Media Arts 9 and Media Arts 10, one column per activity. Answered Media Arts
+          activities that you have not rated count as perfect scores.
+          <div className="export-row">
+            <a className="btn btn-primary btn-sm" href={`${BASE_PATH}/teacher/classrecord`}>Download class record (CSV)</a>
+          </div>
+        </div>
+
+        <div className="banner banner-success" role="note">
           <strong>Export grades for your records.</strong> One click, opens in Excel
           or Google Sheets, and includes each activity&apos;s competency code for DepEd.
           <div className="export-row">
