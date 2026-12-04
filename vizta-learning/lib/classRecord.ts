@@ -113,7 +113,8 @@ export async function buildClassRecord(): Promise<Block[]> {
     const clsStudents = students.filter((s) => s.class === cls).map((s) => ({ id: String(s.student_id), name: String(s.name), number: String(s.student_number ?? '') })).sort(byName);
     const mods = modules.filter((m) => m.grade_class === cls).sort((a, b) => Number(a.order) - Number(b.order));
     const cols: Col[] = [];
-    type Spec = { kind: 'act' | 'quiz' | 'prac'; activityId: string; max: number | null };
+    // One column per task: the task total (activity + quiz + practice, whichever exist).
+    type Spec = { activityId: string; parts: Array<{ kind: 'act' | 'quiz' | 'prac'; max: number | null }> };
     const specs: Spec[] = [];
     for (const m of mods) {
       const acts = activities.filter((a) => a.module_id === m.module_id).sort((a, b) => Number(a.order) - Number(b.order));
@@ -122,19 +123,13 @@ export async function buildClassRecord(): Promise<Block[]> {
       const termTag = `T${String(m.term).replace(/\D/g, '') || m.order}`;
       for (const a of acts) {
         const id = String(a.activity_id);
-        const task = `${termTag} Task ${a.order}: ${a.title}`;
         const rubric = a.rubric_total == null ? null : Number(a.rubric_total);
-        cols.push({ label: `${task} | Activity`, max: rubric });
-        specs.push({ kind: 'act', activityId: id, max: rubric });
+        const parts: Spec['parts'] = [{ kind: 'act', max: rubric }];
         const qt = quizTotal.get(id) ?? 0;
-        if (qt > 0) {
-          cols.push({ label: `${task} | Quiz`, max: qt });
-          specs.push({ kind: 'quiz', activityId: id, max: qt });
-        }
-        if (pracAny.has(id)) {
-          cols.push({ label: `${task} | Practice`, max: 20 });
-          specs.push({ kind: 'prac', activityId: id, max: 20 });
-        }
+        if (qt > 0) parts.push({ kind: 'quiz', max: qt });
+        if (pracAny.has(id)) parts.push({ kind: 'prac', max: 20 });
+        cols.push({ label: `${termTag} Task ${a.order}: ${a.title} (total)`, max: parts.reduce((t, p) => t + (p.max ?? 0), 0) });
+        specs.push({ activityId: id, parts });
       }
     }
     if (cols.length === 0 && clsStudents.length === 0) continue;
@@ -145,13 +140,22 @@ export async function buildClassRecord(): Promise<Block[]> {
         name: s.name, number: s.number,
         cells: specs.map((sp) => {
           const k = `${s.id}|${sp.activityId}`;
-          if (sp.kind === 'quiz') return latestQuiz.get(k) ?? null;
-          if (sp.kind === 'prac') return pracKey.get(k) ?? null;
-          const sub = subKey.get(k);
-          if (!sub) return null;
-          if (sub.grade != null) return Number(sub.grade); // the teacher's own grade always stands
-          const answered = String(sub.content ?? '').trim() !== '' || sub.status === 'Graded';
-          return answered ? sp.max : null; // perfect score for any answered activity
+          let total = 0;
+          let any = false;
+          for (const part of sp.parts) {
+            let v: number | null = null;
+            if (part.kind === 'quiz') v = latestQuiz.get(k) ?? null;
+            else if (part.kind === 'prac') v = pracKey.get(k) ?? null;
+            else {
+              const sub = subKey.get(k);
+              if (sub) {
+                if (sub.grade != null) v = Number(sub.grade); // the teacher's own grade always stands
+                else if (String(sub.content ?? '').trim() !== '' || sub.status === 'Graded') v = part.max; // perfect score for any answered activity
+              }
+            }
+            if (v != null) { total += v; any = true; }
+          }
+          return any ? total : null;
         }),
       })),
     });
